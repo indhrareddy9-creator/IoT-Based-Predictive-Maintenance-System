@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>IoT Predictive Maintenance System</title>
+
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body { background: #eef2f5; }
+        .card { border-radius: 12px; }
+        .value-box { font-size: 26px; font-weight: bold; }
+        .section-title { margin-top: 40px; margin-bottom: 20px; font-weight: bold; }
+    </style>
+</head>
+
+<body class="p-4">
+
+<h2 class="text-center mb-4">IoT Predictive Maintenance Dashboard</h2>
+
+<div class="container">
+
+    <!-- --------- RESULT CARD ADDED ---------- -->
+    <h4 class="section-title">Latest Prediction Result</h4>
+
+    <div class="row mb-4">
+        <div class="col-md-12">
+            <div class="card p-3 text-center bg-warning shadow">
+                <h5>Failure Probability</h5>
+                <div id="failure_val" class="value-box text-dark">0.0000</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ---------- LIVE SENSOR READINGS ---------- -->
+    <h4 class="section-title">Live Sensor Readings</h4>
+
+    <div class="row g-4">
+
+        <div class="col-md-3">
+            <div class="card p-3 text-center bg-light shadow">
+                <h6>Vibration</h6>
+                <div id="vibration_val" class="value-box text-primary">0</div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card p-3 text-center bg-light shadow">
+                <h6>Temperature</h6>
+                <div id="temperature_val" class="value-box text-danger">0</div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card p-3 text-center bg-light shadow">
+                <h6>Pressure</h6>
+                <div id="pressure_val" class="value-box text-warning">0</div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card p-3 text-center bg-light shadow">
+                <h6>Flow</h6>
+                <div id="flow_val" class="value-box text-success">0</div>
+            </div>
+        </div>
+
+    </div>
+
+    <hr class="my-5">
+
+    <!-- ---------- CHART ---------- -->
+    <h4 class="section-title">Failure Probability Trend</h4>
+    <canvas id="failureChart"></canvas>
+
+    <hr class="my-5">
+
+    <!-- ---------- INPUT FORM ---------- -->
+    <h4 class="section-title">Manual Sensor Input</h4>
+
+    <div class="card p-4 shadow" style="max-width: 500px;">
+        <label>Vibration</label>
+        <input id="in_v" class="form-control mb-2" type="number">
+
+        <label>Temperature</label>
+        <input id="in_t" class="form-control mb-2" type="number">
+
+        <label>Pressure</label>
+        <input id="in_p" class="form-control mb-2" type="number">
+
+        <label>Flow</label>
+        <input id="in_f" class="form-control mb-2" type="number">
+
+        <button class="btn btn-primary w-100" onclick="predict()">Predict</button>
+
+        <h4 id="predict_result" class="text-center mt-3"></h4>
+    </div>
+
+    <hr class="my-5">
+
+    <!-- ---------- HISTORY TABLE ---------- -->
+    <h4 class="section-title">Prediction History</h4>
+
+    <table class="table table-bordered table-striped" id="historyTable">
+        <thead>
+            <tr>
+                <th>Time</th>
+                <th>Vibration</th>
+                <th>Temp</th>
+                <th>Pressure</th>
+                <th>Flow</th>
+                <th>Prediction</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+</div>
+
+
+<!-- ---------- JAVASCRIPT ---------- -->
+<script>
+let chart;
+let times = [];
+let predictions = [];
+
+function updateDashboard() {
+    fetch("/data")
+        .then(res => res.json())
+        .then(rows => {
+            let table = document.querySelector("#historyTable tbody");
+            table.innerHTML = "";
+
+            rows.forEach(r => {
+                table.innerHTML += `
+                    <tr>
+                        <td>${r[0]}</td>
+                        <td>${r[1]}</td>
+                        <td>${r[2]}</td>
+                        <td>${r[3]}</td>
+                        <td>${r[4]}</td>
+                        <td>${r[5].toFixed(4)}</td>
+                    </tr>
+                `;
+            });
+
+            if (rows.length === 0) return;
+
+            let last = rows[rows.length - 1];
+
+            document.getElementById("vibration_val").innerHTML = last[1];
+            document.getElementById("temperature_val").innerHTML = last[2];
+            document.getElementById("pressure_val").innerHTML = last[3];
+            document.getElementById("flow_val").innerHTML = last[4];
+
+            // ALSO UPDATE prediction card
+            document.getElementById("failure_val").innerHTML = last[5].toFixed(4);
+
+            times = rows.map(r => r[0]);
+            predictions = rows.map(r => r[5]);
+
+            if (!chart) {
+                let ctx = document.getElementById("failureChart").getContext("2d");
+                chart = new Chart(ctx, {
+                    type: "line",
+                    data: {
+                        labels: times,
+                        datasets: [{
+                            label: "Failure Probability",
+                            data: predictions,
+                            borderWidth: 3,
+                            fill: false
+                        }]
+                    }
+                });
+            } else {
+                chart.data.labels = times;
+                chart.data.datasets[0].data = predictions;
+                chart.update();
+            }
+        });
+}
+setInterval(updateDashboard, 3000);
+updateDashboard();
+
+
+// ---------- PREDICT BUTTON UPDATE UI ---------- //
+
+async function predict() {
+    let payload = {
+        vibration: parseFloat(document.getElementById("in_v").value),
+        temperature: parseFloat(document.getElementById("in_t").value),
+        pressure: parseFloat(document.getElementById("in_p").value),
+        flow: parseFloat(document.getElementById("in_f").value)
+    };
+
+    let response = await fetch("/predict", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(payload)
+    });
+
+    let data = await response.json();
+
+    const prob = data.failure_probability.toFixed(4);
+
+    // Show under predict button
+    document.getElementById("predict_result").innerHTML =
+        "Failure Probability: <b>" + prob + "</b>";
+
+    // Show in dashboard top card immediately
+    document.getElementById("failure_val").innerHTML = prob;
+
+    // Update chart immediately
+    updateDashboard();
+}
+</script>
+
+</body>
+</html>
